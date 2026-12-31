@@ -1,8 +1,12 @@
-const m=document.getElementById('m');let P=[],db,q='',shopSel='';
+const m=document.getElementById('m');let P=[],db,q='',shopSel=localStorage.getItem('sel')||'';
 const h=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a)k.startsWith('on')?e[k]=a[k]:k in e&&k!=='list'?e[k]=a[k]:e.setAttribute(k,a[k]);e.append(...c.flat().filter(x=>x!=null&&x!==false));return e};
 const btn=(t,f,c='')=>h('button',{className:c,onclick:f},t);
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
-const pic=(u,c)=>u?h('img',{src:u,className:c||'',loading:'lazy',alt:'',onerror(){this.replaceWith(h('div',{className:'ph mu'},'Lỗi ảnh'))}}):h('div',{className:'ph mu'},'Chưa có ảnh');
+const thumb=u=>/^https?:\/\/[^\/]*(shopee|susercontent)[^\/]*\/file\/[^?#]+$/.test(u)&&!u.endsWith('_tn')?u+'_tn':u;
+const pic=(u,c)=>{if(!u)return h('div',{className:'ph mu'},'Chưa có ảnh');const t=thumb(u);let full=t===u;
+ return h('img',{src:t,className:c||'',loading:'lazy',alt:'',onerror(){if(!full){full=true;this.src=u}else this.replaceWith(h('div',{className:'ph mu'},'Lỗi ảnh'))}})};
+let timer;const done=new Set();
+function prefetch(list){clearTimeout(timer);timer=setTimeout(()=>{for(const p of list)for(const u of [p.img,...p.vars.map(v=>v.img)]){if(!u||u.startsWith('data:')||done.has(u))continue;done.add(u);const i=new Image();i.onerror=()=>{done.delete(u);if(thumb(u)!==u){const f=new Image();f.src=u}};i.src=thumb(u)}},400)}
 const ls={get:k=>localStorage.getItem(k),set:(k,v)=>localStorage.setItem(k,v)};
 const openDB=()=>new Promise((ok,no)=>{const r=indexedDB.open('timsp',1);r.onupgradeneeded=()=>r.result.createObjectStore('p',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=no});
 const tx=f=>new Promise((ok,no)=>{const t=db.transaction('p','readwrite');f(t.objectStore('p'));t.oncomplete=ok;t.onerror=t.onabort=()=>{alert('Không lưu được. Kiểm tra dung lượng máy.');no(t.error)}});
@@ -21,12 +25,13 @@ function login(){const a=JSON.parse(ls.get('acc')||'null');m.textContent='';
 function home(){m.textContent='';const out=h('div');
  const s=h('input',{type:'search',placeholder:'Gõ tên sản phẩm hoặc shop',value:q,oninput(){q=this.value;list(out)}});
  const shops=[...new Set(P.map(p=>p.shop))].sort((a,b)=>a.localeCompare(b,'vi'));if(!shops.includes(shopSel))shopSel='';
- const sel=h('select',{onchange(){shopSel=this.value;list(out)}},h('option',{value:''},'Tất cả shop'),shops.map(n=>h('option',{value:n},n)));sel.value=shopSel;
+ const sel=h('select',{onchange(){shopSel=this.value;localStorage.setItem('sel',shopSel);list(out)}},h('option',{value:''},'Tất cả shop'),shops.map(n=>h('option',{value:n},n)));sel.value=shopSel;
  m.append(h('h1',{},'Tìm sản phẩm'),sel,s,btn('Thêm sản phẩm',()=>edit()),btn('Nạp Excel',importUI,'o'),btn('Cài đặt',settings,'o'),out);list(out)}
 function list(out){const w=norm(q).split(/\s+/).filter(Boolean);out.textContent='';
  const r=P.filter(p=>(!shopSel||p.shop===shopSel)&&w.every(x=>p.k.includes(x)));
+ if(w.length)prefetch(r.slice(0,5));else clearTimeout(timer);
  out.append(h('p',{className:'mu'},P.length?`${r.length} sản phẩm`+(r.length>30?', đang hiện 30. Gõ thêm để lọc.':''):'Chưa có sản phẩm. Bấm “Nạp Excel” để bắt đầu.'),...r.slice(0,30).map(p=>h('div',{className:'it',onclick:()=>detail(p)},pic(p.img),h('div',{},p.name,h('div',{className:'mu'},`${p.shop} (${p.vars.length} phân loại)`)))))}
-function detail(p){const o=sheet(p.name,h('p',{className:'mu'},'Shop: '+p.shop),p.img&&h('img',{className:'big',src:p.img,onclick:()=>zoom(p.img)}),
+function detail(p){const o=sheet(p.name,h('p',{className:'mu'},'Shop: '+p.shop),p.img&&h('div',{onclick:()=>zoom(p.img)},pic(p.img,'big')),
  h('p',{},p.vars.length?'Phân loại':'Sản phẩm này không có phân loại.'),h('div',{className:'g'},p.vars.map(v=>h('div',{className:'v',onclick:()=>zoom(v.img)},pic(v.img),h('div',{},v.n)))),
  btn('Sửa',()=>{o.remove();edit(p)}),btn('Xoá',async()=>{if(!confirm('Xoá sản phẩm này?'))return;await tx(s=>s.delete(p.id));P=P.filter(x=>x!==p);o.remove();home()},'r'))}
 const shrink=f=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const r=Math.min(1,800/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*r;c.height=i.height*r;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.8))};i.onerror=no;i.src=URL.createObjectURL(f)});
