@@ -26,11 +26,11 @@ function home(){m.textContent='';const out=h('div');
  const s=h('input',{type:'search',placeholder:'Gõ tên sản phẩm hoặc shop',value:q,oninput(){q=this.value;list(out)}});
  const shops=[...new Set(P.map(p=>p.shop))].sort((a,b)=>a.localeCompare(b,'vi'));if(!shops.includes(shopSel))shopSel='';
  const sel=h('select',{onchange(){shopSel=this.value;localStorage.setItem('sel',shopSel);list(out)}},h('option',{value:''},'Tất cả shop'),shops.map(n=>h('option',{value:n},n)));sel.value=shopSel;
- m.append(h('h1',{},'Tìm sản phẩm'),sel,s,btn('Thêm sản phẩm',()=>edit()),btn('Nạp Excel',importUI,'o'),btn('Cài đặt',settings,'o'),out);list(out)}
+ m.append(h('h1',{},'Tìm sản phẩm'),sel,s,btn('Thêm sản phẩm',()=>edit()),btn('Nạp Shopee',()=>importUI(false),'o'),btn('Nạp TikTok',()=>importUI(true),'o'),btn('Cài đặt',settings,'o'),out);list(out)}
 function list(out){const w=norm(q).split(/\s+/).filter(Boolean);out.textContent='';
  const r=P.filter(p=>(!shopSel||p.shop===shopSel)&&w.every(x=>p.k.includes(x)));
  if(w.length)prefetch(r.slice(0,5));else clearTimeout(timer);
- out.append(h('p',{className:'mu'},P.length?`${r.length} sản phẩm`+(r.length>30?', đang hiện 30. Gõ thêm để lọc.':''):'Chưa có sản phẩm. Bấm “Nạp Excel” để bắt đầu.'),...r.slice(0,30).map(p=>h('div',{className:'it',onclick:()=>detail(p)},pic(p.img),h('div',{},p.name,h('div',{className:'mu'},`${p.shop} (${p.vars.length} phân loại)`)))))}
+ out.append(h('p',{className:'mu'},P.length?`${r.length} sản phẩm`+(r.length>30?', đang hiện 30. Gõ thêm để lọc.':''):'Chưa có sản phẩm. Bấm “Nạp Shopee” hoặc “Nạp TikTok” để bắt đầu.'),...r.slice(0,30).map(p=>h('div',{className:'it',onclick:()=>detail(p)},pic(p.img),h('div',{},p.name,h('div',{className:'mu'},`${p.shop} (${p.vars.length} phân loại)`)))))}
 function detail(p){const o=sheet(p.name,h('p',{className:'mu'},'Shop: '+p.shop),p.img&&h('div',{onclick:()=>zoom(p.img)},pic(p.img,'big')),
  h('p',{},p.vars.length?'Phân loại':'Sản phẩm này không có phân loại.'),h('div',{className:'g'},p.vars.map(v=>h('div',{className:'v',onclick:()=>zoom(v.img)},pic(v.img),h('div',{},v.n)))),
  btn('Sửa',()=>{o.remove();edit(p)}),btn('Xoá',async()=>{if(!confirm('Xoá sản phẩm này?'))return;await tx(s=>s.delete(p.id));P=P.filter(x=>x!==p);o.remove();home()},'r'))}
@@ -54,14 +54,19 @@ function parse(rows,shop){const head=rows[0].map(x=>String(x||'').trim()),out=[]
  for(const r of rows.slice(1)){if(shopee&&!/^\d+$/.test(s(r,id)))continue;const name=s(r,nm);if(!name)continue;const sn=s(r,sh)||shop;
   out.push({id:sn+'|'+(s(r,id)||name),shop:sn,name,img:s(r,im),vars:vs.map(([a,b])=>({n:s(r,a),img:s(r,b)})).filter(v=>v.n||v.img)})}
  return out}
-function importUI(){const shop=h('input',{placeholder:'Tên shop',value:ls.get('shop')||''}),info=h('div');
+function parseTT(rows,shop){const H=rows[0].map(x=>String(x||'').trim()),id=H.indexOf('product_id'),nm=H.indexOf('product_name'),im=H.indexOf('main_image');
+ if(id<0||nm<0||im<0)return null;const out=new Map(),s=(r,i)=>String(r[i]??'').trim();
+ for(const r of rows.slice(1)){const k=s(r,id),name=s(r,nm);if(/^\d+$/.test(k)&&name)out.set(k,{id:shop+'|'+k,shop,name,img:s(r,im),vars:[]})}
+ return[...out.values()]}
+function fixRef(ws){const c=Object.keys(ws).filter(k=>k[0]!=='!').map(XLSX.utils.decode_cell);if(c.length)ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:c.reduce((a,x)=>({r:Math.max(a.r,x.r),c:Math.max(a.c,x.c)}),{r:0,c:0})});return ws}
+function importUI(tt){const shop=h('input',{placeholder:'Tên shop',value:ls.get('shop')||''}),info=h('div');
  const f=h('input',{type:'file',accept:'.xlsx,.xls,.csv',async onchange(){info.textContent='Đang đọc file…';try{
   if(!shop.value.trim()){info.textContent='Nhập tên shop trước, rồi chọn lại file.';this.value='';return}
-  const wb=XLSX.read(await this.files[0].arrayBuffer()),d=parse(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''}),shop.value.trim());
-  if(!d||!d.length){info.textContent='Không tìm thấy sản phẩm. File cần có cột “Tên sản phẩm”.';return}
+  const wb=XLSX.read(await this.files[0].arrayBuffer()),d=(tt?parseTT:parse)(XLSX.utils.sheet_to_json(fixRef(wb.Sheets[wb.SheetNames[0]]),{header:1,defval:''}),shop.value.trim());
+  if(!d||!d.length){info.textContent=tt?'Không tìm thấy sản phẩm. Hãy chọn đúng file thông tin hình ảnh xuất từ TikTok.':'Không tìm thấy sản phẩm. File cần có cột “Tên sản phẩm”.';return}
   info.textContent='';info.append(h('p',{},`Đọc được ${d.length} sản phẩm. Ví dụ: ${d[0].name}`),btn('Lưu vào máy',async()=>{await tx(s=>d.forEach(x=>s.put(x)));ls.set('shop',shop.value.trim());await load();o.remove();home()}))
  }catch(e){info.textContent='Không đọc được file này.'}}});
- const o=sheet('Nạp Excel',shop,f,info,btn('Tải file mẫu',()=>{const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([['Mã sản phẩm','Tên shop','Tên sản phẩm','Hình ảnh sản phẩm','Phân loại 1','Hình ảnh 1','Phân loại 2','Hình ảnh 2']]),'Mau');XLSX.writeFile(w,'mau-san-pham.xlsx')},'o'))}
+ const o=sheet(tt?'Nạp TikTok':'Nạp Shopee',shop,f,info,!tt&&btn('Tải file mẫu',()=>{const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([['Mã sản phẩm','Tên shop','Tên sản phẩm','Hình ảnh sản phẩm','Phân loại 1','Hình ảnh 1','Phân loại 2','Hình ảnh 2']]),'Mau');XLSX.writeFile(w,'mau-san-pham.xlsx')},'o'))}
 function settings(){sheet('Cài đặt',h('p',{className:'mu'},'Hãy sao lưu thường xuyên vì dữ liệu chỉ nằm trên máy này.'),
  btn('Sao lưu',async()=>{const f=new File([JSON.stringify(P)],'sao-luu-tim-san-pham.json',{type:'application/json'});if(navigator.canShare?.({files:[f]}))return navigator.share({files:[f]}).catch(()=>{});h('a',{href:URL.createObjectURL(f),download:f.name}).click()}),
  h('p',{},'Khôi phục từ file sao lưu'),h('input',{type:'file',accept:'.json',async onchange(){try{const d=JSON.parse(await this.files[0].text());if(!d.every(x=>x.id&&x.name&&Array.isArray(x.vars)))throw 0;await tx(s=>d.forEach(x=>s.put(x)));await load();alert('Đã khôi phục.');location.reload()}catch(e){alert('File sao lưu không hợp lệ.')}}}),
